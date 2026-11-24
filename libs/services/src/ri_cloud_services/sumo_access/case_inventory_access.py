@@ -15,6 +15,20 @@ class CaseSummary:
     field: str | None
     status: str | None
     user: str | None
+    description: str | None = None
+    timestamp: str | None = None
+    model_name: str | None = None
+    model_revision: str | None = None
+
+
+def _metadata_value(case: object, *path: str) -> str | None:
+    """Read a nested value from the case metadata, None if any part of the path is missing."""
+    node: object = getattr(case, "metadata", None)
+    for key in path:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    return None if node is None or isinstance(node, dict | list) else str(node)
 
 
 class CaseInspector:
@@ -33,6 +47,10 @@ class CaseInspector:
                 field=getattr(c, "field", None),
                 status=getattr(c, "status", None),
                 user=getattr(c, "user", None),
+                description=_metadata_value(c, "fmu", "case", "description"),
+                timestamp=_metadata_value(c, "_sumo", "timestamp") or _metadata_value(c, "tracklog", "datetime"),
+                model_name=_metadata_value(c, "fmu", "case", "model", "name"),
+                model_revision=_metadata_value(c, "fmu", "case", "model", "revision"),
             )
             for c in cases
         ]

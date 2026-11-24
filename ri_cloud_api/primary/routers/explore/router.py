@@ -6,11 +6,14 @@ interactions are delegated to ``CaseInventoryAccess`` in the service layer.
 
 from __future__ import annotations
 
+import base64
+import json
+
 from fastapi import APIRouter, Header, Path, Query
 from ri_cloud_services.sumo_access.case_inventory_access import CaseInspector
 
 from ...utils.router_headers import extract_required_token
-from .schemas import AssetInfo, CaseInfo, EnsembleInfo
+from .schemas import AssetInfo, CaseInfo, EnsembleInfo, UserInfo
 
 router = APIRouter(tags=["explore"])
 
@@ -43,9 +46,37 @@ def get_cases(
             field=c.field,
             status=c.status,
             user=c.user,
+            description=c.description,
+            timestamp=c.timestamp,
+            model_name=c.model_name,
+            model_revision=c.model_revision,
         )
         for c in cases
     ]
+
+
+def user_name_from_token(access_token: str) -> str | None:
+    """Read the user name from the claims of a JWT. The token is not verified, it is only used for display
+    and for filtering the case list, and Sumo validates it on every request."""
+    try:
+        payload = access_token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError):
+        return None
+
+    for key in ("upn", "email", "preferred_username", "unique_name", "name"):
+        value = claims.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+@router.get("/whoami")
+def get_whoami(
+    authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
+) -> UserInfo:
+    """The signed-in user, for the 'only my cases' filter."""
+    return UserInfo(name=user_name_from_token(extract_required_token(authorization)))
 
 
 @router.get("/cases/{case_uuid}/ensembles")
