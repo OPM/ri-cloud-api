@@ -2,9 +2,10 @@ import base64
 import json
 
 from fastapi.testclient import TestClient
+from ri_cloud_services.sumo_access.case_inventory_access import CaseSummary
+
 from ri_cloud_api.primary.main import app
 from ri_cloud_api.primary.routers.explore import router as explore_router
-from ri_cloud_services.sumo_access.case_inventory_access import CaseSummary
 
 client = TestClient(app)
 
