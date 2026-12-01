@@ -24,12 +24,12 @@ def get_explorer(access_token: str) -> Explorer:
     return Explorer(env=services_config.sumo_env, token=access_token)
 
 
-def get_case_by_uuid(access_token: str, case_uuid: str) -> Case:
+async def get_case_by_uuid_async(access_token: str, case_uuid: str) -> Case:
     """Look up a Sumo case by uuid.
 
     Raises NoDataError if the case cannot be found.
     """
     try:
-        return get_explorer(access_token).get_case_by_uuid(case_uuid)
+        return await get_explorer(access_token).get_case_by_uuid_async(case_uuid)
     except Exception as exc:  # fmu-sumo raises a variety of error types
         raise NoDataError(f"Case '{case_uuid}' not found: {exc}", Service.SUMO) from exc

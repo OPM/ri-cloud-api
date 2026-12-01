@@ -15,7 +15,7 @@ from ri_cloud_services.service_exceptions import (
     ServiceRequestError,
 )
 
-from ._explorer import get_case_by_uuid
+from ._explorer import get_case_by_uuid_async
 
 
 class ParameterAccess:
@@ -53,7 +53,7 @@ class ParameterAccess:
         OAuth Bearer token (same token used for Sumo API access).
         """
 
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         sc_ensemble = case.filter(ensemble=self._ensemble_name)
         sc_parameters_per_real = sc_ensemble.filter(realization=True, aggregation=False).parameters

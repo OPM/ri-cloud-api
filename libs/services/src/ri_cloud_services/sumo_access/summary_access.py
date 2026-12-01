@@ -18,7 +18,7 @@ from ri_cloud_services.service_exceptions import (
     Service,
 )
 
-from ._explorer import get_case_by_uuid
+from ._explorer import get_case_by_uuid_async
 
 # Non-vector columns that may appear in a summary table and should be filtered
 # out when listing available vectors.
@@ -47,7 +47,7 @@ class SummaryAccess:
         Uses the summary table associated with the ensemble. Metadata
         columns (DATE, REAL, ENSEMBLE, ITER) are filtered out.
         """
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         table_context = case.tables.filter(
             ensemble=self._ensemble_name, standard_result=StandardResultName.simulationtimeseries
@@ -100,7 +100,7 @@ class SummaryAccess:
         Returns the aggregated table object. The caller should authenticate using
         OAuth Bearer token (same token used for Sumo API access).
         """
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         sc_tables_basis = case.tables.filter(
             column=vector_name, ensemble=self._ensemble_name, standard_result=StandardResultName.simulationtimeseries

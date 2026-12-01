@@ -16,25 +16,25 @@ router = APIRouter(tags=["explore"])
 
 
 @router.get("/assets")
-def get_assets(
+async def get_assets(
     authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
 ) -> list[AssetInfo]:
     """List available Sumo assets."""
     access_token = extract_required_token(authorization)
     case_inspector = CaseInspector()
 
-    return [AssetInfo(name=n) for n in case_inspector.get_asset_names(access_token)]
+    return [AssetInfo(name=n) for n in await case_inspector.get_asset_names_async(access_token)]
 
 
 @router.get("/cases")
-def get_cases(
+async def get_cases(
     authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
     asset_name: str = Query(min_length=1, description="Asset name"),
 ) -> list[CaseInfo]:
     """List Sumo cases for a given asset."""
     access_token = extract_required_token(authorization)
     case_inspector = CaseInspector()
-    cases = case_inspector.get_cases_for_asset(access_token, asset_name)
+    cases = await case_inspector.get_cases_for_asset_async(access_token, asset_name)
     return [
         CaseInfo(
             id=c.id,
@@ -49,7 +49,7 @@ def get_cases(
 
 
 @router.get("/cases/{case_uuid}/ensembles")
-def get_ensembles(
+async def get_ensembles(
     authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
     case_uuid: str = Path(description="Sumo case uuid"),
 ) -> list[EnsembleInfo]:
@@ -57,7 +57,7 @@ def get_ensembles(
 
     access_token = extract_required_token(authorization)
     case_inspector = CaseInspector()
-    names = case_inspector.get_ensemble_names(access_token, case_uuid)
+    names = await case_inspector.get_ensemble_names_async(access_token, case_uuid)
 
     return [EnsembleInfo(name=n) for n in names]
 
