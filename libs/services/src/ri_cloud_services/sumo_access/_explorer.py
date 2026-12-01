@@ -33,3 +33,14 @@ def get_case_by_uuid(access_token: str, case_uuid: str) -> Case:
         return get_explorer(access_token).get_case_by_uuid(case_uuid)
     except Exception as exc:  # fmu-sumo raises a variety of error types
         raise NoDataError(f"Case '{case_uuid}' not found: {exc}", Service.SUMO) from exc
+
+
+async def get_case_by_uuid_async(access_token: str, case_uuid: str) -> Case:
+    """Async variant of get_case_by_uuid.
+
+    Raises NoDataError if the case cannot be found.
+    """
+    try:
+        return await get_explorer(access_token).get_case_by_uuid_async(case_uuid)
+    except Exception as exc:  # fmu-sumo raises a variety of error types
+        raise NoDataError(f"Case '{case_uuid}' not found: {exc}", Service.SUMO) from exc

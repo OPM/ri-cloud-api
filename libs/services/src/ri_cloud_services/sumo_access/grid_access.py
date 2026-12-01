@@ -17,7 +17,7 @@ from ri_cloud_services.service_exceptions import (
     Service,
 )
 
-from ._explorer import get_case_by_uuid
+from ._explorer import get_case_by_uuid_async
 from .grid_types import GridDimensions, GridInfo, GridPropertyInfo
 
 
@@ -64,7 +64,7 @@ class GridAccess:
 
     async def get_available_grid_names_async(self) -> list[str]:
         """Return the list of available grid names."""
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         grid_context = case.grids.filter(ensemble=self._ensemble_name)
         if await grid_context.length_async() == 0:
@@ -78,7 +78,7 @@ class GridAccess:
 
     async def get_grid_info_async(self, grid_name: str) -> GridInfo:
         """Return grid info for the given grid name."""
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         grid_context = case.grids.filter(ensemble=self._ensemble_name, name=grid_name)
         if await grid_context.length_async() == 0:
@@ -113,7 +113,7 @@ class GridAccess:
 
     async def get_grid_blob_id_async(self, grid_name: str, realization: int) -> str:
         """Get the blob ID for the grid data for the given case + ensemble."""
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         grid_context = case.grids.filter(ensemble=self._ensemble_name, name=grid_name, realization=realization)
         num_grids = await grid_context.length_async()
@@ -145,10 +145,11 @@ class GridAccess:
         The valid timestamps/intervals are resolved per property using composite aggregations, so that
         each property only reports the time points/intervals that actually exist for that property.
         """
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         grid_context = case.grids.filter(ensemble=self._ensemble_name, name=grid_name, realization=realization)
-        if await grid_context.length_async() == 0:
+        num_grids = await grid_context.length_async()
+        if num_grids == 0:
             raise NoDataError(
                 f"No grid table named '{grid_name}' found for ensemble '{self._ensemble_name}' "
                 f"in case '{self._case_uuid}', and realization {realization}",
@@ -156,9 +157,9 @@ class GridAccess:
             )
 
         # Expect unique grid:
-        if len(grid_context) != 1:
+        if num_grids != 1:
             raise MultipleDataMatchesError(
-                f"Expected exactly one grid with name '{grid_name}', found {len(grid_context)}",
+                f"Expected exactly one grid with name '{grid_name}', found {num_grids}",
                 Service.SUMO,
             )
 
@@ -225,7 +226,7 @@ class GridAccess:
         iso_date_or_interval: str | None,
     ) -> str:
         """Get the blob ID for a grid property."""
-        case = get_case_by_uuid(self._access_token, self._case_uuid)
+        case = await get_case_by_uuid_async(self._access_token, self._case_uuid)
 
         grid_context = case.grids.filter(ensemble=self._ensemble_name, name=grid_name, realization=realization)
         num_grids = await grid_context.length_async()
