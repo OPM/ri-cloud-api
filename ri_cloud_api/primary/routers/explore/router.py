@@ -46,6 +46,7 @@ async def get_cases(
             user=c.user,
             description=c.description,
             latest_date=c.latest_date,
+            ensemble_count=c.ensemble_count,
             model_name=c.model_name,
             model_revision=c.model_revision,
         )

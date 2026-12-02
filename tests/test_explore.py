@@ -4,7 +4,7 @@ import json
 
 from fastapi.testclient import TestClient
 from ri_cloud_services.sumo_access import case_inventory_access
-from ri_cloud_services.sumo_access.case_inventory_access import CaseInspector, CaseSummary
+from ri_cloud_services.sumo_access.case_inventory_access import CaseInspector, CaseStats, CaseSummary
 
 from ri_cloud_api.primary.main import app
 from ri_cloud_api.primary.routers.explore import router as explore_router
@@ -27,6 +27,7 @@ def test_cases_returns_extended_metadata(monkeypatch) -> None:  # type: ignore[n
         user="jdoe",
         description="a case",
         latest_date="2024-05-01T10:00:00Z",
+        ensemble_count=3,
         model_name="drogon",
         model_revision="2",
     )
@@ -42,6 +43,7 @@ def test_cases_returns_extended_metadata(monkeypatch) -> None:  # type: ignore[n
     case = response.json()[0]
     assert case["description"] == "a case"
     assert case["latest_date"] == "2024-05-01T10:00:00Z"
+    assert case["ensemble_count"] == 3
     assert case["model_name"] == "drogon"
     assert case["model_revision"] == "2"
 
@@ -74,15 +76,15 @@ def test_whoami_with_unreadable_token() -> None:
     assert response.json() == {"name": None}
 
 
-def test_latest_date_is_newest_document_of_each_case(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_case_stats_are_latest_date_and_ensemble_count_of_each_case(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     class FakeResponse:
         def json(self) -> dict:  # type: ignore[type-arg]
             return {
                 "aggregations": {
                     "uuids": {
                         "buckets": [
-                            {"key": "c1", "latest_date": {"value": 1714558800000.0}},
-                            {"key": "c2", "latest_date": {"value": None}},
+                            {"key": "c1", "latest_date": {"value": 1714558800000.0}, "ensemble_count": {"value": 3}},
+                            {"key": "c2", "latest_date": {"value": None}, "ensemble_count": {"value": 0}},
                         ]
                     }
                 }
@@ -97,7 +99,10 @@ def test_latest_date_is_newest_document_of_each_case(monkeypatch) -> None:  # ty
 
     monkeypatch.setattr(case_inventory_access, "create_sumo_client", lambda _token: FakeSumoClient())
 
-    result = asyncio.run(CaseInspector().get_latest_date_by_case_async("t", "drogon"))
+    result = asyncio.run(CaseInspector().get_case_stats_by_case_async("t", "drogon"))
 
-    assert result == {"c1": "2024-05-01T10:20:00Z"}
+    assert result == {
+        "c1": CaseStats(latest_date="2024-05-01T10:20:00Z", ensemble_count=3),
+        "c2": CaseStats(latest_date=None, ensemble_count=0),
+    }
     assert posted[0]["query"]["bool"]["must_not"] == [{"exists": {"field": "fmu.aggregation"}}]

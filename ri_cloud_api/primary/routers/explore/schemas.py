@@ -21,6 +21,7 @@ class CaseInfo(BaseModel):
             "documents of the case (including the case metadata), not the time the case was created."
         ),
     )
+    ensemble_count: int | None = Field(default=None, description="Number of ensembles in the case, None if unknown.")
     model_name: str | None = None
     model_revision: str | None = None
 

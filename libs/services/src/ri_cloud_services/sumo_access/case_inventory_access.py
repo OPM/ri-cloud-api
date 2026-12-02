@@ -15,6 +15,14 @@ LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class CaseStats:
+    """Facts about a case that are found by aggregating over all its documents."""
+
+    latest_date: str | None = None
+    ensemble_count: int | None = None
+
+
+@dataclass(frozen=True)
 class CaseSummary:
     id: str
     name: str
@@ -25,6 +33,8 @@ class CaseSummary:
     description: str | None = None
     # Time of the latest change to the case, i.e. the newest of all its documents. None if unknown.
     latest_date: str | None = None
+    # Number of ensembles in the case. None if unknown.
+    ensemble_count: int | None = None
     model_name: str | None = None
     model_revision: str | None = None
 
@@ -63,19 +73,25 @@ class CaseInspector:
         ]
 
     async def get_cases_for_asset_async(self, access_token: str, asset_name: str) -> list[CaseSummary]:
-        """Cases for an asset, with the time of the latest change to each case."""
-        cases, latest_date_by_case = await asyncio.gather(
+        """Cases for an asset, with the latest change date and the number of ensembles of each case."""
+        cases, stats_by_case = await asyncio.gather(
             asyncio.to_thread(self.get_cases_for_asset, access_token, asset_name),
-            self.get_latest_date_by_case_async(access_token, asset_name),
+            self.get_case_stats_by_case_async(access_token, asset_name),
         )
-        return [replace(c, latest_date=latest_date_by_case.get(c.id)) for c in cases]
+        return [
+            replace(c, latest_date=stats.latest_date, ensemble_count=stats.ensemble_count)
+            for c in cases
+            for stats in [stats_by_case.get(c.id, CaseStats())]
+        ]
 
-    async def get_latest_date_by_case_async(self, access_token: str, asset_name: str) -> dict[str, str]:
-        """Map from case uuid to the date of its latest change, as an ISO 8601 UTC string.
+    async def get_case_stats_by_case_async(self, access_token: str, asset_name: str) -> dict[str, CaseStats]:
+        """Map from case uuid to the latest change date and the ensemble count of the case.
 
-        The latest change is the maximum _sumo.timestamp of all documents of the case, including the case
-        (metadata) document, so it also reflects data added after the case was created. Aggregated documents
-        are excluded, as they are derived from the realization data. The creation time is not used.
+        The latest date is the maximum _sumo.timestamp of all documents of the case, including the case
+        (metadata) document, so it also reflects data added after the case was created, and is an ISO 8601 UTC
+        string. The creation time is not used. The ensemble count is the number of distinct ensemble names
+        (approximate, but exact for the small counts found in practice). Aggregated documents are excluded, as
+        they are derived from the realization data.
         """
         payload = {
             "size": 0,
@@ -88,7 +104,10 @@ class CaseInspector:
             "aggs": {
                 "uuids": {
                     "terms": {"field": "fmu.case.uuid.keyword", "size": 65535},
-                    "aggs": {"latest_date": {"max": {"field": "_sumo.timestamp"}}},
+                    "aggs": {
+                        "latest_date": {"max": {"field": "_sumo.timestamp"}},
+                        "ensemble_count": {"cardinality": {"field": "fmu.ensemble.name.keyword"}},
+                    },
                 }
             },
         }
@@ -96,18 +115,25 @@ class CaseInspector:
         try:
             response = await create_sumo_client(access_token).post_async("/search", json=payload)
             buckets = response.json().get("aggregations", {}).get("uuids", {}).get("buckets", [])
-        except Exception:  # The case list is still useful without the change times
-            LOGGER.warning("Could not get the latest change time of the cases in '%s'", asset_name, exc_info=True)
+        except Exception:  # The case list is still useful without the statistics
+            LOGGER.warning(
+                "Could not get the latest date and ensemble count of the cases in '%s'", asset_name, exc_info=True
+            )
             return {}
 
-        latest_date_by_case: dict[str, str] = {}
+        stats_by_case: dict[str, CaseStats] = {}
         for bucket in buckets:
-            value = bucket.get("latest_date", {}).get("value")
-            if isinstance(value, int | float):
-                latest_date_by_case[bucket["key"]] = timestamp_utc_ms_to_iso_str(
-                    int(value), always_include_milliseconds=False
-                )
-        return latest_date_by_case
+            date_value = bucket.get("latest_date", {}).get("value")
+            count_value = bucket.get("ensemble_count", {}).get("value")
+            stats_by_case[bucket["key"]] = CaseStats(
+                latest_date=(
+                    timestamp_utc_ms_to_iso_str(int(date_value), always_include_milliseconds=False)
+                    if isinstance(date_value, int | float)
+                    else None
+                ),
+                ensemble_count=int(count_value) if isinstance(count_value, int | float) else None,
+            )
+        return stats_by_case
 
     def get_ensemble_names(self, access_token: str, case_uuid: str) -> list[str]:
         case = get_case_by_uuid(access_token, case_uuid)
