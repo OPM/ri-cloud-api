@@ -32,7 +32,7 @@ async def get_cases(
     authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
     asset_name: str = Query(min_length=1, description="Asset name"),
 ) -> list[CaseInfo]:
-    """List Sumo cases for a given asset. The timestamp is the time of the latest change to the case."""
+    """List Sumo cases for a given asset. The latest_date is the date of the latest change to the case."""
     access_token = extract_required_token(authorization)
     case_inspector = CaseInspector()
     cases = await case_inspector.get_cases_for_asset_async(access_token, asset_name)
@@ -45,7 +45,7 @@ async def get_cases(
             status=c.status,
             user=c.user,
             description=c.description,
-            timestamp=c.timestamp,
+            latest_date=c.latest_date,
             model_name=c.model_name,
             model_revision=c.model_revision,
         )

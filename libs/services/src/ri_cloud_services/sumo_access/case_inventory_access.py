@@ -24,7 +24,7 @@ class CaseSummary:
     user: str | None
     description: str | None = None
     # Time of the latest change to the case, i.e. the newest of all its documents. None if unknown.
-    timestamp: str | None = None
+    latest_date: str | None = None
     model_name: str | None = None
     model_revision: str | None = None
 
@@ -64,14 +64,14 @@ class CaseInspector:
 
     async def get_cases_for_asset_async(self, access_token: str, asset_name: str) -> list[CaseSummary]:
         """Cases for an asset, with the time of the latest change to each case."""
-        cases, latest_change_by_case = await asyncio.gather(
+        cases, latest_date_by_case = await asyncio.gather(
             asyncio.to_thread(self.get_cases_for_asset, access_token, asset_name),
-            self.get_latest_change_by_case_async(access_token, asset_name),
+            self.get_latest_date_by_case_async(access_token, asset_name),
         )
-        return [replace(c, timestamp=latest_change_by_case.get(c.id)) for c in cases]
+        return [replace(c, latest_date=latest_date_by_case.get(c.id)) for c in cases]
 
-    async def get_latest_change_by_case_async(self, access_token: str, asset_name: str) -> dict[str, str]:
-        """Map from case uuid to the time of its latest change, as an ISO 8601 UTC string.
+    async def get_latest_date_by_case_async(self, access_token: str, asset_name: str) -> dict[str, str]:
+        """Map from case uuid to the date of its latest change, as an ISO 8601 UTC string.
 
         The latest change is the maximum _sumo.timestamp of all documents of the case, including the case
         (metadata) document, so it also reflects data added after the case was created. Aggregated documents
@@ -88,7 +88,7 @@ class CaseInspector:
             "aggs": {
                 "uuids": {
                     "terms": {"field": "fmu.case.uuid.keyword", "size": 65535},
-                    "aggs": {"timestamp_max": {"max": {"field": "_sumo.timestamp"}}},
+                    "aggs": {"latest_date": {"max": {"field": "_sumo.timestamp"}}},
                 }
             },
         }
@@ -100,14 +100,14 @@ class CaseInspector:
             LOGGER.warning("Could not get the latest change time of the cases in '%s'", asset_name, exc_info=True)
             return {}
 
-        latest_change_by_case: dict[str, str] = {}
+        latest_date_by_case: dict[str, str] = {}
         for bucket in buckets:
-            value = bucket.get("timestamp_max", {}).get("value")
+            value = bucket.get("latest_date", {}).get("value")
             if isinstance(value, int | float):
-                latest_change_by_case[bucket["key"]] = timestamp_utc_ms_to_iso_str(
+                latest_date_by_case[bucket["key"]] = timestamp_utc_ms_to_iso_str(
                     int(value), always_include_milliseconds=False
                 )
-        return latest_change_by_case
+        return latest_date_by_case
 
     def get_ensemble_names(self, access_token: str, case_uuid: str) -> list[str]:
         case = get_case_by_uuid(access_token, case_uuid)
