@@ -30,14 +30,14 @@ def get_assets(
 
 
 @router.get("/cases")
-def get_cases(
+async def get_cases(
     authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
     asset_name: str = Query(min_length=1, description="Asset name"),
 ) -> list[CaseInfo]:
-    """List Sumo cases for a given asset."""
+    """List Sumo cases for a given asset. The timestamp is the time of the latest change to the case."""
     access_token = extract_required_token(authorization)
     case_inspector = CaseInspector()
-    cases = case_inspector.get_cases_for_asset(access_token, asset_name)
+    cases = await case_inspector.get_cases_for_asset_async(access_token, asset_name)
     return [
         CaseInfo(
             id=c.id,
