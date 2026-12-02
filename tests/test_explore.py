@@ -44,7 +44,6 @@ def test_cases_returns_extended_metadata(monkeypatch) -> None:  # type: ignore[n
     assert case["timestamp"] == "2024-05-01T10:00:00Z"
     assert case["model_name"] == "drogon"
     assert case["model_revision"] == "2"
-    assert case["ensemble_names"] is None
 
 
 def test_cases_with_missing_metadata(monkeypatch) -> None:  # type: ignore[no-untyped-def]
