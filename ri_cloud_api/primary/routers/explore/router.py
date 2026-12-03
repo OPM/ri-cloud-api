@@ -10,7 +10,8 @@ from fastapi import APIRouter, Header, Path, Query
 from ri_cloud_services.sumo_access.case_inventory_access import CaseInspector
 
 from ...utils.router_headers import extract_required_token
-from .schemas import AssetInfo, CaseInfo, EnsembleInfo
+from ._utils import user_name_from_token
+from .schemas import AssetInfo, CaseInfo, EnsembleInfo, UserInfo
 
 router = APIRouter(tags=["explore"])
 
@@ -27,14 +28,14 @@ def get_assets(
 
 
 @router.get("/cases")
-def get_cases(
+async def get_cases(
     authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
     asset_name: str = Query(min_length=1, description="Asset name"),
 ) -> list[CaseInfo]:
-    """List Sumo cases for a given asset."""
+    """List Sumo cases for a given asset. The latest_date is the date of the latest change to the case."""
     access_token = extract_required_token(authorization)
     case_inspector = CaseInspector()
-    cases = case_inspector.get_cases_for_asset(access_token, asset_name)
+    cases = await case_inspector.get_cases_for_asset_async(access_token, asset_name)
     return [
         CaseInfo(
             id=c.id,
@@ -43,9 +44,22 @@ def get_cases(
             field=c.field,
             status=c.status,
             user=c.user,
+            description=c.description,
+            latest_date=c.latest_date,
+            ensemble_count=c.ensemble_count,
+            model_name=c.model_name,
+            model_revision=c.model_revision,
         )
         for c in cases
     ]
+
+
+@router.get("/whoami")
+def get_whoami(
+    authorization: str | None = Header(None, description="Authorization bearer token for Sumo API"),
+) -> UserInfo:
+    """The signed-in user, for the 'only my cases' filter."""
+    return UserInfo(name=user_name_from_token(extract_required_token(authorization)))
 
 
 @router.get("/cases/{case_uuid}/ensembles")
