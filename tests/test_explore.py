@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import copy
 import json
 
 from fastapi.testclient import TestClient
@@ -76,26 +77,38 @@ def test_whoami_with_unreadable_token() -> None:
     assert response.json() == {"name": None}
 
 
-def test_case_stats_are_latest_date_and_ensemble_count_of_each_case(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    class FakeResponse:
-        def json(self) -> dict:  # type: ignore[type-arg]
-            return {
-                "aggregations": {
-                    "uuids": {
-                        "buckets": [
-                            {"key": "c1", "latest_date": {"value": 1714558800000.0}, "ensemble_count": {"value": 3}},
-                            {"key": "c2", "latest_date": {"value": None}, "ensemble_count": {"value": 0}},
-                        ]
-                    }
-                }
-            }
+def test_whoami_with_token_payload_that_is_not_an_object() -> None:
+    payload = base64.urlsafe_b64encode(json.dumps(["not", "an", "object"]).encode()).decode().rstrip("=")
 
+    response = client.get("/whoami", headers={"Authorization": f"Bearer header.{payload}.signature"})
+
+    assert response.status_code == 200
+    assert response.json() == {"name": None}
+
+
+def _bucket(uuid: str, date: float | None, count: int) -> dict:  # type: ignore[type-arg]
+    return {"key": {"uuid": uuid}, "latest_date": {"value": date}, "ensemble_count": {"value": count}}
+
+
+def test_case_stats_are_latest_date_and_ensemble_count_of_each_case(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    pages: list[dict] = [  # type: ignore[type-arg]
+        {"after_key": {"uuid": "c2"}, "buckets": [_bucket("c1", 1714558800000.0, 3), _bucket("c2", None, 0)]},
+        {"after_key": {"uuid": "c3"}, "buckets": [_bucket("c3", 1714558800000.0, 1)]},
+        {"buckets": []},
+    ]
     posted: list[dict] = []  # type: ignore[type-arg]
+
+    class FakeResponse:
+        def __init__(self, page: dict) -> None:  # type: ignore[type-arg]
+            self._page = page
+
+        def json(self) -> dict:  # type: ignore[type-arg]
+            return {"aggregations": {"uuids": self._page}}
 
     class FakeSumoClient:
         async def post_async(self, path: str, json: dict) -> FakeResponse:  # type: ignore[type-arg]
-            posted.append(json)
-            return FakeResponse()
+            posted.append(copy.deepcopy(json))
+            return FakeResponse(pages[len(posted) - 1])
 
     monkeypatch.setattr(case_inventory_access, "create_sumo_client", lambda _token: FakeSumoClient())
 
@@ -104,5 +117,12 @@ def test_case_stats_are_latest_date_and_ensemble_count_of_each_case(monkeypatch)
     assert result == {
         "c1": CaseStats(latest_date="2024-05-01T10:20:00Z", ensemble_count=3),
         "c2": CaseStats(latest_date=None, ensemble_count=0),
+        "c3": CaseStats(latest_date="2024-05-01T10:20:00Z", ensemble_count=1),
     }
-    assert posted[0]["query"]["bool"]["must_not"] == [{"exists": {"field": "fmu.aggregation"}}]
+    assert posted[0]["query"]["bool"]["must_not"] == [
+        {"exists": {"field": "fmu.aggregation"}},
+        {"term": {"_sumo.hidden": True}},
+    ]
+    assert "after" not in posted[0]["aggs"]["uuids"]["composite"]
+    assert posted[1]["aggs"]["uuids"]["composite"]["after"] == {"uuid": "c2"}
+    assert posted[2]["aggs"]["uuids"]["composite"]["after"] == {"uuid": "c3"}

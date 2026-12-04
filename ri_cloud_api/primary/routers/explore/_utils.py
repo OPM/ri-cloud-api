@@ -15,6 +15,9 @@ def user_name_from_token(access_token: str) -> str | None:
     except (IndexError, ValueError):
         return None
 
+    if not isinstance(claims, dict):
+        return None
+
     for key in ("upn", "email", "preferred_username", "unique_name", "name"):
         value = claims.get(key)
         if isinstance(value, str) and value:

@@ -13,6 +13,8 @@ from .sumo_client_factory import create_sumo_client
 
 LOGGER = logging.getLogger(__name__)
 
+_CASE_STATS_PAGE_SIZE = 1000
+
 
 @dataclass(frozen=True)
 class CaseStats:
@@ -91,19 +93,29 @@ class CaseInspector:
         (metadata) document, so it also reflects data added after the case was created, and is an ISO 8601 UTC
         string. The creation time is not used. The ensemble count is the number of distinct ensemble names
         (approximate, but exact for the small counts found in practice). Aggregated documents are excluded, as
-        they are derived from the realization data.
+        they are derived from the realization data, and hidden documents are excluded, as they are not shown
+        in the explorer.
+
+        The cases are fetched page by page with a composite aggregation, so that assets with many cases are
+        neither cut off nor too heavy for a single request.
         """
-        payload = {
+        payload: dict = {  # type: ignore[type-arg]
             "size": 0,
             "query": {
                 "bool": {
                     "must": [{"term": {"access.asset.name.keyword": asset_name}}],
-                    "must_not": [{"exists": {"field": "fmu.aggregation"}}],
+                    "must_not": [
+                        {"exists": {"field": "fmu.aggregation"}},
+                        {"term": {"_sumo.hidden": True}},
+                    ],
                 },
             },
             "aggs": {
                 "uuids": {
-                    "terms": {"field": "fmu.case.uuid.keyword", "size": 65535},
+                    "composite": {
+                        "size": _CASE_STATS_PAGE_SIZE,
+                        "sources": [{"uuid": {"terms": {"field": "fmu.case.uuid.keyword"}}}],
+                    },
                     "aggs": {
                         "latest_date": {"max": {"field": "_sumo.timestamp"}},
                         "ensemble_count": {"cardinality": {"field": "fmu.ensemble.name.keyword"}},
@@ -113,8 +125,17 @@ class CaseInspector:
         }
 
         try:
-            response = await create_sumo_client(access_token).post_async("/search", json=payload)
-            buckets = response.json().get("aggregations", {}).get("uuids", {}).get("buckets", [])
+            sumo_client = create_sumo_client(access_token)
+            buckets: list[dict] = []  # type: ignore[type-arg]
+            while True:
+                response = await sumo_client.post_async("/search", json=payload)
+                uuids = response.json().get("aggregations", {}).get("uuids", {})
+                page = uuids.get("buckets", [])
+                buckets.extend(page)
+                after_key = uuids.get("after_key")
+                if not page or after_key is None:
+                    break
+                payload["aggs"]["uuids"]["composite"]["after"] = after_key
         except Exception:  # The case list is still useful without the statistics
             LOGGER.warning(
                 "Could not get the latest date and ensemble count of the cases in '%s'", asset_name, exc_info=True
@@ -125,7 +146,7 @@ class CaseInspector:
         for bucket in buckets:
             date_value = bucket.get("latest_date", {}).get("value")
             count_value = bucket.get("ensemble_count", {}).get("value")
-            stats_by_case[bucket["key"]] = CaseStats(
+            stats_by_case[bucket["key"]["uuid"]] = CaseStats(
                 latest_date=(
                     timestamp_utc_ms_to_iso_str(int(date_value), always_include_milliseconds=False)
                     if isinstance(date_value, int | float)
